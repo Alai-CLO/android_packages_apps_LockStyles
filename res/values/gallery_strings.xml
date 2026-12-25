@@ -175,4 +175,9 @@
     <string name="gallery_preview_notif_second_title">Design sync</string>
     <string name="gallery_preview_notif_second_body">Starts in 15 min · Room 4B</string>
     <string name="gallery_preview_notif_second_time">2m</string>
+    <string name="gallery_tab_font">Font</string>
+    <string name="gallery_clock_effects">Effects</string>
+    <string name="gallery_clock_effect_solid">Solid</string>
+    <string name="gallery_clock_effect_blend">Blend</string>
+    <string name="gallery_clock_hours">Hours</string>
 </resources>

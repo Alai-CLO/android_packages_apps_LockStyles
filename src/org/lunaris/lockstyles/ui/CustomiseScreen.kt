@@ -58,6 +58,7 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Widgets
@@ -74,6 +75,8 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -339,9 +342,9 @@ private fun CustomiseContent(
                     Modifier.fillMaxSize().graphicsLayer { alpha = 1f - aodProgress },
                 )
                 val onLight = rememberTopLight(wallpaper)
-                val previewDynamic = dynamicClock.enabled && !(panelOpen && tab == CustomizerTab.CLOCK)
+                val previewDynamic = dynamicClock.enabled && !(panelOpen && (tab == CustomizerTab.CLOCK || tab == CustomizerTab.FONT))
                 val showSmall = previewSmall && !showAod && canPreviewSmall(dynamicClock, clock) &&
-                    !(panelOpen && tab == CustomizerTab.CLOCK)
+                    !(panelOpen && (tab == CustomizerTab.CLOCK || tab == CustomizerTab.FONT))
                 fun previewClockFor(small: Boolean) = when {
                     previewDynamic -> if (small) dynamicClock.small else dynamicClock.large
                     small -> clock.copy(small = true)
@@ -362,9 +365,25 @@ private fun CustomiseContent(
                         if (stateClock.face > 0 || previewDynamic) {
                             CustomClockLayer(stateClock, tuning = previewTuning, wallpaper = wallpaper,
                                 onBottomChanged = reportBottom, dozing = showAod)
-                            Box(Modifier.fillMaxWidth().fillMaxHeight(0.3f)
-                                .semantics { contentDescription = editClockLabel }
-                                .clickable(onClickLabel = editClockLabel) { openPanel(CustomizerTab.CLOCK) })
+                            val showFrame = panelOpen && (tab == CustomizerTab.CLOCK || tab == CustomizerTab.FONT) && !showAod
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .fillMaxHeight(0.36f)
+                                    .statusBarsPadding()
+                                    .padding(horizontal = 24.dp, vertical = 14.dp)
+                                    .then(
+                                        if (showFrame) {
+                                            Modifier.border(
+                                                2.dp,
+                                                Color.White.copy(alpha = 0.88f * appear.value),
+                                                RoundedCornerShape(20.dp),
+                                            )
+                                        } else Modifier
+                                    )
+                                    .semantics { contentDescription = editClockLabel }
+                                    .clickable(onClickLabel = editClockLabel) { openPanel(CustomizerTab.FONT) }
+                            )
                         } else BoxWithConstraints(Modifier.fillMaxSize()) {
                             val screenHeight = maxHeight
                             val dateSize = (maxWidth.value * 0.055f).sp
@@ -510,8 +529,9 @@ private fun CustomiseContent(
         }
 
         val tabs = listOf(
-            CustomizerTabSpec(CustomizerTab.WALLPAPER, Icons.Rounded.Wallpaper, stringResource(wallpaperLabel(wallpaper))),
             CustomizerTabSpec(CustomizerTab.CLOCK, Icons.Rounded.Schedule, stringResource(R.string.gallery_clock)),
+            CustomizerTabSpec(CustomizerTab.FONT, Icons.Rounded.FontDownload, stringResource(R.string.gallery_tab_font)),
+            CustomizerTabSpec(CustomizerTab.WALLPAPER, Icons.Rounded.Wallpaper, stringResource(wallpaperLabel(wallpaper))),
             CustomizerTabSpec(CustomizerTab.SHORTCUTS, Icons.Rounded.Bolt, stringResource(R.string.gallery_shortcuts)),
             CustomizerTabSpec(CustomizerTab.DEPTH, Icons.Rounded.Layers, stringResource(R.string.gallery_depth)),
             CustomizerTabSpec(CustomizerTab.WIDGETS, Icons.Rounded.Widgets, stringResource(R.string.gallery_widgets)),
@@ -558,6 +578,14 @@ private fun CustomiseContent(
                             { clock = it.copy(tuning = tuning) }, { clock = clock.copy(tuning = it) }, onMaker = { showMaker = true }, inPanel = true,
                             dynamicClock = dynamicClock)
                     }
+                    CustomizerTab.FONT -> FontStyleSheet(
+                        clock = clock,
+                        tuning = tuning,
+                        wallpaper = wallpaper,
+                        allowPhotoPicking = allowPhotoPicking,
+                        onChange = { clock = it.copy(tuning = tuning) },
+                        onTuning = { clock = clock.copy(tuning = it) },
+                    )
                     CustomizerTab.SHORTCUTS -> CompositionLocalProvider(LocalCardInset provides 20.dp) {
                         ShortcutsSheet(shortcuts)
                     }
@@ -907,6 +935,178 @@ private fun VariantStrip(
 }
 
 private val VARIANT_WIDTH = 52.dp
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun FontStyleSheet(
+    clock: ClockStyle,
+    tuning: CustomClocks.Tuning,
+    wallpaper: GalleryWallpaper,
+    allowPhotoPicking: Boolean,
+    onChange: (ClockStyle) -> Unit,
+    onTuning: (CustomClocks.Tuning) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        // Font section: horizontal rounded-square preset cards ("35" preview style)
+        Text(
+            text = stringResource(R.string.gallery_tab_font),
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.onSurfaceVariant,
+        )
+        if (clock.face == 0) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                CLOCK_PRESETS.indices.forEach { i ->
+                    val on = (clock.preset ?: 3) == i
+                    val label = stringResource(R.string.gallery_font_preset, i + 1)
+                    val tileShape = RoundedCornerShape(18.dp)
+                    Box(
+                        Modifier
+                            .size(68.dp)
+                            .clip(tileShape)
+                            .background(colors.surfaceContainerHighest.copy(alpha = if (on) 0.95f else 0.6f))
+                            .then(
+                                if (on) Modifier.border(2.dp, colors.primary, tileShape)
+                                else Modifier
+                            )
+                            .selectable(on, role = Role.RadioButton) {
+                                onChange(clock.copy(preset = i))
+                            }
+                            .semantics { contentDescription = label },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ClockText(
+                            ClockStyle(
+                                preset = i,
+                                rounded = clock.rounded,
+                                small = true,
+                                color = colors.onSurface.toArgb(),
+                            ),
+                            28.dp,
+                            fixedTime = true,
+                        )
+                    }
+                }
+            }
+        } else if (clock.face in 1..44) {
+            ClockFontPicker()
+        }
+
+        // Size / weight slider row: small light A ----●---- bold A
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "A",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Light,
+                color = colors.onSurfaceVariant,
+            )
+            Slider(
+                value = tuning.scale.toFloat().coerceIn(50f, 150f),
+                onValueChange = { onTuning(tuning.copy(scale = it.toInt())) },
+                valueRange = 50f..150f,
+                modifier = Modifier.weight(1f),
+                colors = SliderDefaults.colors(
+                    thumbColor = Color.White,
+                    activeTrackColor = colors.primary,
+                    inactiveTrackColor = colors.surfaceContainerHighest,
+                ),
+            )
+            Text(
+                text = "A",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = colors.onSurface,
+            )
+        }
+
+        // Effects section: Solid | Blend chips
+        val supportsBlend = clock.face > 0 && (CustomClocks.supportsTextGlass(clock.face) || CustomClocks.isColourable(clock.face))
+        if (supportsBlend) {
+            val isBlend = tuning.textGlass || tuning.gradient
+            Text(
+                text = stringResource(R.string.gallery_clock_effects),
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.onSurfaceVariant,
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                EffectChip(
+                    label = stringResource(R.string.gallery_clock_effect_solid),
+                    selected = !isBlend,
+                    onClick = {
+                        onTuning(tuning.copy(textGlass = false, gradient = false, accent = false))
+                    },
+                )
+                EffectChip(
+                    label = stringResource(R.string.gallery_clock_effect_blend),
+                    selected = isBlend,
+                    onClick = {
+                        if (CustomClocks.supportsTextGlass(clock.face)) {
+                            onTuning(tuning.copy(textGlass = true, gradient = false, accent = false))
+                        } else {
+                            onTuning(tuning.copy(gradient = true, accent = false))
+                        }
+                    },
+                )
+            }
+        }
+
+        // Hours / Colour swatches
+        if (clock.face == 0 || CustomClocks.isColourable(clock.face)) {
+            Text(
+                text = stringResource(R.string.gallery_clock_hours),
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.onSurfaceVariant,
+            )
+            ClockColourPicker(CLOCK_COLOURS, clock.color, wallpaper, allowPhotoPicking) {
+                onChange(clock.copy(color = it))
+            }
+        }
+    }
+}
+
+@Composable
+private fun EffectChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(14.dp)
+    Box(
+        Modifier
+            .clip(shape)
+            .background(colors.surfaceContainerHighest.copy(alpha = if (selected) 0.95f else 0.55f))
+            .then(
+                if (selected) Modifier.border(2.dp, colors.primary, shape)
+                else Modifier
+            )
+            .selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = colors.onSurface,
+        )
+    }
+}
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable

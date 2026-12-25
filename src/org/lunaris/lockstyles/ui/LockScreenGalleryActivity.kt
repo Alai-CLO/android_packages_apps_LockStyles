@@ -133,6 +133,8 @@ class LockScreenGalleryActivity : ComponentActivity() {
         launchRequest = requestFor(intent, 0)
         updateWindowForEntry()
         val store = GalleryStore.get(this)
+        val hasCached = store.lockScreens.isNotEmpty()
+        initializing = !hasCached
         val generation = launchGeneration
         lifecycleScope.launch {
             try {
@@ -161,7 +163,7 @@ class LockScreenGalleryActivity : ComponentActivity() {
                         val current = store.lockScreens.firstOrNull { it.id == store.currentId }
                         mutableStateOf<Screen>(
                             when {
-                                request.startInClock && current != null ->
+                                (request.startInClock || request.fromLockScreen) && current != null ->
                                     Screen.Customise(current, isNew = false, openClock = true)
                                 request.startInGallery -> Screen.Gallery
                                 else -> Screen.Switcher(zoomIn = true)
@@ -341,7 +343,11 @@ class LockScreenGalleryActivity : ComponentActivity() {
                     when (screen) {
                         is Screen.Switcher -> finish()
                         Screen.Gallery -> closeGallery()
-                        is Screen.Customise -> screen = Screen.Switcher(zoomIn = true)
+                        is Screen.Customise -> {
+                            val active = screen as Screen.Customise
+                            if (request.fromLockScreen && !active.isNew) finish()
+                            else screen = Screen.Switcher(zoomIn = true)
+                        }
                     }
                 }
 
@@ -405,8 +411,12 @@ class LockScreenGalleryActivity : ComponentActivity() {
                             allowPhotoPicking = allowPhotoPicking,
                             shortcuts = shortcuts,
                             onCancel = {
-                                screen = if (current.isNew) Screen.Gallery
-                                else Screen.Switcher(zoomIn = true)
+                                if (request.fromLockScreen && !current.isNew) {
+                                    finish()
+                                } else {
+                                    screen = if (current.isNew) Screen.Gallery
+                                    else Screen.Switcher(zoomIn = true)
+                                }
                             },
                             onChangeWallpaper = { onPick ->
                                 if (!importing && !applying && screen == current) {

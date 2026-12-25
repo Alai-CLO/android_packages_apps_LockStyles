@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2026 RisingOS (revived) Android Project
+ * Copyright (C) 2026 Lunaris CLO
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,16 +17,13 @@
 package org.lunaris.lockstyles.ui
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandVertically
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -46,16 +44,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -73,30 +73,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
-import org.lunaris.lockstyles.settings.ui.components.squishable
+import org.lunaris.lockstyles.R
 
-enum class CustomizerTab { WALLPAPER, CLOCK, SHORTCUTS, DEPTH, WIDGETS, AVATAR }
+enum class CustomizerTab { CLOCK, FONT, WALLPAPER, SHORTCUTS, DEPTH, WIDGETS, AVATAR }
 
 data class CustomizerTabSpec(val tab: CustomizerTab, val icon: ImageVector, val label: String)
 
-private val DETENTS = floatArrayOf(0.42f, 0.62f, 0.88f)
+private val DETENTS = floatArrayOf(0.46f, 0.58f, 0.86f)
 private const val START_DETENT = 1
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -117,8 +116,11 @@ fun LockscreenConfigPanel(
     var detent by rememberSaveable { mutableIntStateOf(START_DETENT) }
     var dragging by remember { mutableStateOf(false) }
     val height = remember { Animatable(screenPx * DETENTS[START_DETENT]) }
-    val shift = remember { Animatable(if (visible) 0f else screenPx) }
-    val spatialFloat = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    // Start offscreen on first frame so the first-startup entrance glides smoothly in.
+    val shift = remember { Animatable(screenPx) }
+    val slideSpec = remember {
+        spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
+    }
     val fastSpatialFloat = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     val spatialOffset = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
     val fastEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
@@ -126,14 +128,16 @@ fun LockscreenConfigPanel(
     LaunchedEffect(visible, screenPx) {
         if (visible) {
             height.snapTo(screenPx * DETENTS[detent])
-            shift.animateTo(0f, spatialFloat)
-        } else shift.animateTo(height.value + with(density) { 50.dp.toPx() }, spatialFloat)
+            shift.animateTo(0f, slideSpec)
+        } else {
+            shift.animateTo(height.value + with(density) { 48.dp.toPx() }, slideSpec)
+        }
     }
     if (!visible && shift.value >= height.value) return
 
     val dragState = rememberDraggableState { delta ->
         scope.launch {
-            height.snapTo((height.value - delta).coerceIn(screenPx * 0.3f, screenPx * DETENTS.last() + 48f))
+            height.snapTo((height.value - delta).coerceIn(screenPx * 0.34f, screenPx * DETENTS.last() + 48f))
         }
     }
     val dragModifier = Modifier.draggable(
@@ -143,18 +147,19 @@ fun LockscreenConfigPanel(
         onDragStopped = { velocity ->
             dragging = false
             val projected = height.value - velocity * 0.12f
-            if (velocity > 2200f || projected < screenPx * 0.32f) {
+            if (velocity > 2000f || projected < screenPx * 0.34f) {
                 onDismiss()
             } else {
                 val target = DETENTS.indices.minBy { abs(screenPx * DETENTS[it] - projected) }
                 if (target != detent) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 detent = target
-                scope.launch { height.animateTo(screenPx * DETENTS[target], spatialFloat) }
+                scope.launch { height.animateTo(screenPx * DETENTS[target], slideSpec) }
             }
         },
     )
 
-    val shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Box(
             Modifier.fillMaxSize().clickable(
@@ -167,81 +172,104 @@ fun LockscreenConfigPanel(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(with(density) { height.value.toDp() })
-                .offset { IntOffset(0, shift.value.roundToInt()) }
+                .graphicsLayer { translationY = shift.value }
                 .clip(shape)
                 .border(
                     1.dp,
                     Brush.verticalGradient(
                         listOf(
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            colors.outlineVariant.copy(alpha = 0.55f),
                             Color.Transparent,
                         )
                     ),
                     shape,
                 ),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            tonalElevation = 2.dp,
-            shadowElevation = 16.dp,
+            color = colors.surfaceContainerLow.copy(alpha = 0.93f),
+            tonalElevation = 3.dp,
+            shadowElevation = 20.dp,
         ) {
             Column(Modifier.fillMaxSize().navigationBarsPadding()) {
                 Column(dragModifier) {
                     val grab by animateFloatAsState(if (dragging) 1f else 0f, fastSpatialFloat, label = "grab")
-                    Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxWidth().padding(top = 10.dp), contentAlignment = Alignment.Center) {
                         Box(
                             Modifier
-                                .width((44 + 20 * grab).dp)
+                                .width((36 + 16 * grab).dp)
                                 .height(4.dp)
                                 .background(
-                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f + 0.35f * grab),
+                                    colors.onSurfaceVariant.copy(alpha = 0.28f + 0.32f * grab),
                                     RoundedCornerShape(2.dp),
                                 )
                         )
                     }
-                    Spacer(Modifier.height(16.dp))
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.Top,
+                            .padding(start = 10.dp, end = 14.dp, top = 8.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        tabs.forEach { spec ->
-                            MorphingTab(
-                                selected = spec.tab == selectedTab,
-                                onClick = {
-                                    if (spec.tab != selectedTab) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onTabChange(spec.tab)
-                                    }
-                                },
-                                icon = spec.icon,
-                                label = spec.label,
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = stringResource(android.R.string.cancel),
+                                tint = colors.onSurface,
+                                modifier = Modifier.size(22.dp),
                             )
                         }
+                        Spacer(Modifier.width(6.dp))
+                        // Frosted segmented pill bar (Clock | Font | Wallpaper | ...)
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .clip(CircleShape)
+                                .background(colors.surfaceContainerHighest.copy(alpha = 0.72f))
+                                .padding(3.dp),
+                        ) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                tabs.forEach { spec ->
+                                    SegmentedTabPill(
+                                        selected = spec.tab == selectedTab,
+                                        label = spec.label,
+                                        onClick = {
+                                            if (spec.tab != selectedTab) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onTabChange(spec.tab)
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
                     }
-                    Spacer(Modifier.height(16.dp))
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 AnimatedContent(
                     targetState = selectedTab,
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     transitionSpec = {
                         val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                        (slideInHorizontally(spatialOffset) { it / 8 * dir } + fadeIn(fastEffects)) togetherWith
-                            (slideOutHorizontally(spatialOffset) { -it / 8 * dir } + fadeOut(fastEffects))
+                        (slideInHorizontally(spatialOffset) { it / 10 * dir } + fadeIn(fastEffects)) togetherWith
+                            (slideOutHorizontally(spatialOffset) { -it / 10 * dir } + fadeOut(fastEffects))
                     },
                     label = "tab_content",
                 ) { target ->
                     if (selfScrolling(target)) {
-                        Box(Modifier.fillMaxSize().padding(top = 12.dp)) { content(target) }
+                        Box(Modifier.fillMaxSize().padding(top = 6.dp)) { content(target) }
                     } else {
                         Column(
                             Modifier
                                 .fillMaxSize()
                                 .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 20.dp, vertical = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                                .padding(horizontal = 20.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) { content(target) }
                     }
                 }
@@ -252,62 +280,41 @@ fun LockscreenConfigPanel(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun MorphingTab(
+private fun SegmentedTabPill(
     selected: Boolean,
-    onClick: () -> Unit,
-    icon: ImageVector,
     label: String,
+    onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val fastSpatialDp = MaterialTheme.motionScheme.fastSpatialSpec<Dp>()
-    val fastSpatialSize = MaterialTheme.motionScheme.fastSpatialSpec<IntSize>()
     val fastEffectsColor = MaterialTheme.motionScheme.fastEffectsSpec<Color>()
-    val fastEffectsFloat = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-    val interactions = remember { MutableInteractionSource() }
-    val corner by animateDpAsState(if (selected) 18.dp else 30.dp, fastSpatialDp, label = "tab_corner")
-    val container by animateColorAsState(
-        if (selected) colors.primaryContainer else colors.surfaceContainerHigh,
+    val bg by animateColorAsState(
+        if (selected) colors.surface else Color.Transparent,
         fastEffectsColor,
-        label = "tab_container",
+        label = "pill_bg",
     )
-    val tint by animateColorAsState(
-        if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+    val fg by animateColorAsState(
+        if (selected) colors.onSurface else colors.onSurfaceVariant,
         fastEffectsColor,
-        label = "tab_tint",
+        label = "pill_fg",
     )
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .animateContentSize(fastSpatialSize)
+    Box(
+        Modifier
+            .clip(CircleShape)
+            .background(bg)
+            .clickable(role = Role.Tab, onClick = onClick)
             .semantics {
-                role = Role.Tab
+                this.role = Role.Tab
                 this.selected = selected
-            },
-    ) {
-        Surface(
-            onClick = onClick,
-            shape = RoundedCornerShape(corner),
-            color = container,
-            interactionSource = interactions,
-            modifier = Modifier.size(58.dp).squishable(interactions, scaleDown = 0.92f),
-        ) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = label, modifier = Modifier.size(24.dp), tint = tint)
             }
-        }
-        AnimatedVisibility(
-            selected,
-            enter = fadeIn(fastEffectsFloat) + expandVertically(fastSpatialSize),
-            exit = fadeOut(fastEffectsFloat) + shrinkVertically(fastSpatialSize),
-        ) {
-            Text(
-                label,
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.padding(top = 6.dp),
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                color = colors.primary,
-            )
-        }
+            .padding(horizontal = 18.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = fg,
+            maxLines = 1,
+        )
     }
 }
