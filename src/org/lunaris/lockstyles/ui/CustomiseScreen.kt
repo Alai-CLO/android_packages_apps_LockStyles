@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -40,6 +41,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
@@ -63,7 +65,6 @@ import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.rounded.Wallpaper
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Home
@@ -113,6 +114,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
@@ -120,6 +122,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -289,8 +292,9 @@ private fun CustomiseContent(
     var previewNotifications by rememberSaveable(initial.id) { mutableStateOf(false) }
     var autoSmallForNotifications by rememberSaveable(initial.id) { mutableStateOf(false) }
     fun openPanel(target: CustomizerTab) { tab = target; panelOpen = true }
+    val dismissPanel = { if (openClock) onCancel() else panelOpen = false }
     androidx.activity.compose.BackHandler(enabled = fullScreen) { fullScreen = false }
-    androidx.activity.compose.BackHandler(enabled = panelOpen && !fullScreen) { panelOpen = false }
+    androidx.activity.compose.BackHandler(enabled = panelOpen && !fullScreen) { dismissPanel() }
     ImmersiveEffect(fullScreen)
     var askHome by remember { mutableStateOf(false) }
     var clockBottom by remember(clock.face, clock.small) { mutableStateOf<ClockPreviewBounds?>(null) }
@@ -333,24 +337,48 @@ private fun CustomiseContent(
         label = "previewAod",
     )
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+    val density = LocalDensity.current
+    val previewFocus by animateFloatAsState(
+        targetValue = if (panelOpen && !fullScreen) 1f else 0f,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "previewFocus",
+    )
+    val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black.copy(alpha = appear.value))) {
         LockScreenPreviewLayout(Modifier.fillMaxSize(), depthWallpaper = wallpaper,
             depthSubject = effectiveDraftSubject, showDepth = true) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 LockScreenWallpaper(
                     wallpaper,
-                    Modifier.fillMaxSize().graphicsLayer { alpha = 1f - aodProgress },
+                    Modifier.fillMaxSize().graphicsLayer { alpha = (1f - aodProgress) * appear.value },
                 )
                 val onLight = rememberTopLight(wallpaper)
                 val previewDynamic = dynamicClock.enabled && !(panelOpen && (tab == CustomizerTab.CLOCK || tab == CustomizerTab.FONT))
-                val showSmall = previewSmall && !showAod && canPreviewSmall(dynamicClock, clock) &&
-                    !(panelOpen && (tab == CustomizerTab.CLOCK || tab == CustomizerTab.FONT))
+                val showSmall = previewSmall && !showAod && canPreviewSmall(dynamicClock, clock)
                 fun previewClockFor(small: Boolean) = when {
                     previewDynamic -> if (small) dynamicClock.small else dynamicClock.large
                     small -> clock.copy(small = true)
                     else -> clock
                 }
                 val previewClock = previewClockFor(showSmall)
+                val previewHeightPx = constraints.maxHeight.toFloat()
+                // Shift and gently scale foreground lock screen elements below the top controls
+                // while the bottom sheet is open, keeping the wallpaper full-bleed.
+                val targetScale = 0.86f
+                val targetShiftPx = with(density) {
+                    (statusBarTopPx + 112.dp.toPx() - previewHeightPx * 0.086f).coerceAtLeast(0f)
+                }
+                Box(
+                    Modifier.fillMaxSize().graphicsLayer {
+                        val p = previewFocus
+                        val s = 1f - (1f - targetScale) * p
+                        transformOrigin = TransformOrigin(0.5f, 0f)
+                        scaleX = s
+                        scaleY = s
+                        translationY = targetShiftPx * p
+                    }
+                ) {
                 Crossfade(
                     targetState = showSmall,
                     modifier = Modifier.fillMaxSize(),
@@ -441,40 +469,40 @@ private fun CustomiseContent(
                     contentBottom = extraInfoBottom ?: aodClockBottom,
                     hasCustomOrDynamicClock = previewClock.face > 0 || previewDynamic,
                 )
-            }
-        }
-
-        if (!fullScreen) Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp,
-                vertical = 12.dp).alpha(appear.value),
-        ) {
-            Pill(stringResource(android.R.string.cancel), primary = false, onCancel)
-            Spacer(Modifier.weight(1f))
-            ExpressiveIconButton(Icons.Rounded.Fullscreen,
-                stringResource(R.string.clock_maker_editor_fullscreen),
-                onClick = { panelOpen = false; fullScreen = true })
-            Pill(stringResource(if (isNew) R.string.gallery_add else R.string.gallery_done),
-                primary = true) {
-                val sameWallpaper = wallpaper.copy(depth = initial.wallpaper.depth) == initial.wallpaper
-                if (isCurrent && sameWallpaper) {
-                    onDone(initial.copy(wallpaper = wallpaper, clock = clock.copy(tuning = tuning),
-                        dynamicClock = dynamicClock, depthSubject = effectiveDraftSubject),
-                        tuning, depthSubjectCleared)
-                } else {
-                    askHome = true
                 }
             }
         }
 
         val fabSpatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
         val fabEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-        AnimatedVisibility(
-            visible = !panelOpen && !fullScreen,
-            modifier = Modifier.align(Alignment.BottomStart).navigationBarsPadding()
-                .padding(start = 16.dp, end = 88.dp, bottom = 16.dp).alpha(appear.value),
-            enter = scaleIn(fabSpatial, initialScale = 0.7f) + fadeIn(fabEffects),
-            exit = scaleOut(fabSpatial, targetScale = 0.7f) + fadeOut(fabEffects),
+        if (!fullScreen) Column(
+            Modifier.fillMaxWidth().align(Alignment.TopCenter).statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 4.dp).alpha(appear.value),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TopBarPill(stringResource(android.R.string.cancel), primary = false, onCancel)
+                Spacer(Modifier.weight(1f))
+                TopBarIconButton(Icons.Rounded.Fullscreen,
+                    stringResource(R.string.clock_maker_editor_fullscreen),
+                    onClick = { panelOpen = false; fullScreen = true })
+                TopBarPill(stringResource(if (isNew) R.string.gallery_add else R.string.gallery_done),
+                    primary = true) {
+                    val sameWallpaper = wallpaper.copy(depth = initial.wallpaper.depth) == initial.wallpaper
+                    if (isCurrent && sameWallpaper) {
+                        onDone(initial.copy(wallpaper = wallpaper, clock = clock.copy(tuning = tuning),
+                            dynamicClock = dynamicClock, depthSubject = effectiveDraftSubject),
+                            tuning, depthSubjectCleared)
+                    } else {
+                        askHome = true
+                    }
+                }
+            }
             PreviewModeToolbar(
                 aod = previewAod,
                 onToggleAod = { previewAod = !previewAod },
@@ -513,20 +541,6 @@ private fun CustomiseContent(
                 shape = MaterialTheme.shapes.large,
             ) { Icon(Icons.Rounded.FullscreenExit, stringResource(R.string.clock_maker_editor_split)) }
         }
-        AnimatedVisibility(
-            visible = !panelOpen && !fullScreen,
-            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(16.dp)
-                .alpha(appear.value),
-            enter = scaleIn(fabSpatial, initialScale = 0.7f) + fadeIn(fabEffects),
-            exit = scaleOut(fabSpatial, targetScale = 0.7f) + fadeOut(fabEffects),
-        ) {
-            FloatingActionButton(
-                onClick = { panelOpen = true },
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                shape = MaterialTheme.shapes.large,
-            ) { Icon(Icons.Rounded.Settings, stringResource(R.string.lock_settings)) }
-        }
 
         val tabs = listOf(
             CustomizerTabSpec(CustomizerTab.CLOCK, Icons.Rounded.Schedule, stringResource(R.string.gallery_clock)),
@@ -542,7 +556,7 @@ private fun CustomiseContent(
             tabs = tabs,
             selectedTab = tab,
             onTabChange = { tab = it },
-            onDismiss = { panelOpen = false },
+            onDismiss = dismissPanel,
             selfScrolling = { it == CustomizerTab.SHORTCUTS || it == CustomizerTab.DEPTH ||
                 it == CustomizerTab.WIDGETS || it == CustomizerTab.AVATAR },
         ) { current ->
@@ -590,7 +604,7 @@ private fun CustomiseContent(
                         ShortcutsSheet(shortcuts)
                     }
                     CustomizerTab.DEPTH -> DepthPage(
-                        back = { panelOpen = false },
+                        back = dismissPanel,
                         inSheet = true,
                         allowPhotoPicking = allowPhotoPicking,
                         draft = DepthDraft(
@@ -654,11 +668,11 @@ private fun CustomiseContent(
                             },
                         ),
                     )
-                    CustomizerTab.WIDGETS -> WidgetsPage(back = { panelOpen = false }, inSheet = true,
+                    CustomizerTab.WIDGETS -> WidgetsPage(back = dismissPanel, inSheet = true,
                         preview = initial.copy(wallpaper = wallpaper, clock = clock.copy(tuning = tuning)),
                         onAppWidgets = { appWidgets = true })
                     CustomizerTab.AVATAR -> SettingsPage(stringResource(R.string.aod_avatar_title),
-                        { panelOpen = false }, inSheet = true) {
+                        dismissPanel, inSheet = true) {
                         item { AodAvatarSettings(allowPhotoPicking = allowPhotoPicking) }
                     }
                 }
@@ -686,6 +700,62 @@ private fun CustomiseContent(
 private fun Pill(text: String, primary: Boolean, onClick: () -> Unit) {
     ExpressiveButton(text, onClick, primary = primary,
         icon = if (primary) Icons.Rounded.Check else null)
+}
+
+@Composable
+private fun TopBarPill(text: String, primary: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val container = if (primary) colors.primary else colors.surfaceContainerLow.copy(alpha = 0.82f)
+    val content = if (primary) colors.onPrimary else colors.onSurface
+    val border = if (primary) null else BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.38f))
+    Surface(
+        shape = CircleShape,
+        color = container,
+        contentColor = content,
+        border = border,
+        shadowElevation = 4.dp,
+        modifier = Modifier.height(38.dp),
+    ) {
+        Row(
+            Modifier
+                .fillMaxHeight()
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (primary) Icon(Icons.Rounded.Check, null, Modifier.size(16.dp))
+            Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun TopBarIconButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = CircleShape,
+        color = colors.surfaceContainerLow.copy(alpha = 0.82f),
+        contentColor = colors.onSurface,
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.38f)),
+        shadowElevation = 4.dp,
+        modifier = Modifier.size(38.dp).semantics { contentDescription = label },
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, Modifier.size(18.dp))
+        }
+    }
 }
 
 @Composable

@@ -95,7 +95,7 @@ enum class CustomizerTab { CLOCK, FONT, WALLPAPER, SHORTCUTS, DEPTH, WIDGETS, AV
 
 data class CustomizerTabSpec(val tab: CustomizerTab, val icon: ImageVector, val label: String)
 
-private val DETENTS = floatArrayOf(0.46f, 0.58f, 0.86f)
+private val DETENTS = floatArrayOf(0.42f, 0.52f, 0.84f)
 private const val START_DETENT = 1
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

@@ -16,6 +16,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,14 +40,11 @@ import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -104,21 +102,18 @@ internal fun PreviewModeToolbar(
     val haptic = LocalHapticFeedback.current
     val spatialSize = MaterialTheme.motionScheme.fastSpatialSpec<IntSize>()
     val effectsFloat = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-    val toggleColors = ToggleButtonDefaults.toggleButtonColors(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-    )
+    val colors = MaterialTheme.colorScheme
     Surface(
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 3.dp,
-        shadowElevation = 6.dp,
-        modifier = modifier,
+        color = colors.surfaceContainerLow.copy(alpha = 0.82f),
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.38f)),
+        shadowElevation = 4.dp,
+        modifier = modifier.height(36.dp),
     ) {
         Row(
-            Modifier.padding(5.dp),
+            Modifier.padding(3.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             PreviewModeIconToggle(
                 checked = aod,
@@ -145,14 +140,14 @@ internal fun PreviewModeToolbar(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Box(
                         Modifier
-                            .padding(horizontal = 2.dp)
+                            .padding(horizontal = 3.dp)
                             .width(1.dp)
-                            .height(22.dp)
-                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                            .height(16.dp)
+                            .background(colors.outlineVariant.copy(alpha = 0.5f))
                     )
                     val labels = listOf(
                         stringResource(R.string.gallery_clock_large),
@@ -163,37 +158,55 @@ internal fun PreviewModeToolbar(
                         stringResource(R.string.extra_info_clock_small),
                     )
                     Row(
-                        Modifier.selectableGroup(),
-                        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                        Modifier
+                            .selectableGroup()
+                            .clip(CircleShape)
+                            .background(colors.surfaceContainerHighest.copy(alpha = 0.65f))
+                            .padding(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         labels.forEachIndexed { index, label ->
                             val checked = (index == 1) == smallClock
-                            ToggleButton(
-                                checked = checked,
-                                onCheckedChange = {
-                                    if (!checked) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onSelectSmallClock(index == 1)
-                                    }
-                                },
-                                colors = toggleColors,
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            val pillBg by animateColorAsState(
+                                if (checked) colors.primaryContainer else Color.Transparent,
+                                label = "clock_size_bg",
+                            )
+                            val pillFg by animateColorAsState(
+                                if (checked) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                                label = "clock_size_fg",
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = pillBg,
                                 modifier = Modifier
-                                    .heightIn(min = 44.dp)
+                                    .height(26.dp)
+                                    .clip(CircleShape)
+                                    .clickable(role = Role.RadioButton) {
+                                        if (!checked) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSelectSmallClock(index == 1)
+                                        }
+                                    }
                                     .semantics {
                                         contentDescription = descriptions[index]
                                         role = Role.RadioButton
                                         selected = checked
                                     },
-                                shapes = if (index == 0) ButtonGroupDefaults.connectedLeadingButtonShapes()
-                                else ButtonGroupDefaults.connectedTrailingButtonShapes(),
                             ) {
-                                Text(
-                                    label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                Box(
+                                    Modifier.padding(horizontal = 12.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = pillFg,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
@@ -215,9 +228,9 @@ private fun PreviewModeIconToggle(
     val spatialDp = MaterialTheme.motionScheme.fastSpatialSpec<Dp>()
     val effectsColor = MaterialTheme.motionScheme.fastEffectsSpec<Color>()
     val interactions = remember { MutableInteractionSource() }
-    val corner by animateDpAsState(if (checked) 14.dp else 22.dp, spatialDp, label = "preview_toggle_corner")
+    val corner by animateDpAsState(if (checked) 10.dp else 15.dp, spatialDp, label = "preview_toggle_corner")
     val container by animateColorAsState(
-        if (checked) colors.primaryContainer else colors.surfaceContainerHigh,
+        if (checked) colors.primaryContainer else Color.Transparent,
         effectsColor,
         label = "preview_toggle_container",
     )
@@ -226,14 +239,20 @@ private fun PreviewModeIconToggle(
         effectsColor,
         label = "preview_toggle_tint",
     )
+    val shape = RoundedCornerShape(corner)
     Surface(
-        onClick = onToggle,
-        shape = RoundedCornerShape(corner),
+        shape = shape,
         color = container,
-        interactionSource = interactions,
         modifier = Modifier
-            .size(44.dp)
+            .size(30.dp)
             .squishable(interactions, scaleDown = 0.92f)
+            .clip(shape)
+            .clickable(
+                interactionSource = interactions,
+                indication = null,
+                role = Role.Switch,
+                onClick = onToggle,
+            )
             .semantics {
                 contentDescription = label
                 toggleableState = ToggleableState(checked)
@@ -241,7 +260,7 @@ private fun PreviewModeIconToggle(
             },
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(icon, null, Modifier.size(20.dp), tint = tint)
+            Icon(icon, null, Modifier.size(17.dp), tint = tint)
         }
     }
 }

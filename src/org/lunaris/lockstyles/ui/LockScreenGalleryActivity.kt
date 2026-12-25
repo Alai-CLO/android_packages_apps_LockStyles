@@ -125,8 +125,7 @@ class LockScreenGalleryActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         // The switcher animates itself out of the lock screen, so no window animation.
         overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
-        overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, android.R.anim.fade_in,
-            android.R.anim.fade_out)
+        overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         drawBehindSystemBars()
@@ -489,14 +488,18 @@ class LockScreenGalleryActivity : ComponentActivity() {
         setIntent(intent)
         launchRequest = requestFor(intent, ++launchGeneration)
         updateWindowForEntry()
-        initializing = true
+        val store = GalleryStore.get(this)
+        initializing = store.lockScreens.isEmpty()
         val generation = launchGeneration
         lifecycleScope.launch {
             try {
                 withContext(Dispatchers.IO) {
                     applyMutex.withLock {
                         CustomClocks.refreshPreviewGeometry(this@LockScreenGalleryActivity)
-                        GalleryStore.get(this@LockScreenGalleryActivity).syncCurrentSettings()
+                        if (store.lockScreens.isEmpty()) {
+                            adoptCurrentWallpaper(store)
+                        }
+                        store.syncCurrentSettings()
                     }
                 }
             } finally {
@@ -513,6 +516,9 @@ class LockScreenGalleryActivity : ComponentActivity() {
     )
 
     private fun drawBehindSystemBars() {
+        window.setBackgroundDrawable(
+            android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+        )
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         window.attributes = window.attributes.apply {
             layoutInDisplayCutoutMode =
