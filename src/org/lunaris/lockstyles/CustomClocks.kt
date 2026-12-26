@@ -37,6 +37,7 @@ import org.lunaris.clockmaker.ClockGlassController
 import org.lunaris.clockmaker.ClockGlassStyle
 import org.lunaris.clockmaker.ClockPreviewGeometry
 import org.lunaris.clockmaker.ClockParallaxSettings
+import org.lunaris.clockmaker.ClockTextFit
 import org.lunaris.clockmaker.ClockViewTransform
 import org.lunaris.clockmaker.DynamicClockSettings
 import androidx.compose.runtime.getValue
@@ -489,6 +490,7 @@ object CustomClocks {
                 }
                 applyFont(view)
             }
+            if (style != 0) ClockTextFit.fit(view, width)
             view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
             view.layout(0, 0, view.measuredWidth, view.measuredHeight)
@@ -673,6 +675,7 @@ object CustomClocks {
                 view.setSingleLine(false)
                 view.maxLines = 1
             }
+            ClockTextFit.clearEllipsize(view)
             // As SystemUI does: only text that was white takes the chosen colour.
             if (color != null && (view.currentTextColor and 0xFFFFFF) == 0xFFFFFF) {
                 view.setTextColor(color)
