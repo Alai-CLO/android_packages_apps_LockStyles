@@ -116,10 +116,10 @@ fun LockscreenConfigPanel(
     var detent by rememberSaveable { mutableIntStateOf(START_DETENT) }
     var dragging by remember { mutableStateOf(false) }
     val height = remember { Animatable(screenPx * DETENTS[START_DETENT]) }
-    // Start offscreen on first frame so the first-startup entrance glides smoothly in.
-    val shift = remember { Animatable(screenPx) }
+    // Start slightly below resting position so the first-startup entrance glides in immediately.
+    val shift = remember { Animatable(screenPx * DETENTS[START_DETENT] * 0.45f) }
     val slideSpec = remember {
-        spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
+        spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
     }
     val fastSpatialFloat = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     val spatialOffset = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()

@@ -210,9 +210,16 @@ fun CustomiseScreen(
     onDone: (LockScreen, CustomClocks.Tuning, Boolean) -> Unit,
 ) {
     var extraInfo by remember(initial.id) { mutableStateOf(initial.extraInfo) }
+    var extraInfoEdited by remember(initial.id) { mutableStateOf(false) }
+    LaunchedEffect(initial.extraInfo) {
+        if (!extraInfoEdited) extraInfo = initial.extraInfo
+    }
     val context = LocalContext.current
     val settingsBefore = rememberSaveable(initial.id) { PresetSettings.load(context).toJson().toString() }
-    ExtraInfoSettingsProvider(extraInfo, onChange = { extraInfo = it }) {
+    ExtraInfoSettingsProvider(extraInfo, onChange = {
+        extraInfoEdited = true
+        extraInfo = it
+    }) {
         CustomiseContent(initial, isNew, isCurrent, openClock, allowPhotoPicking, shortcuts,
             onCancel, onChangeWallpaper, onDone = { screen, tuning, depthSubjectCleared ->
                 val changed = PresetSettings.changes(PresetSettings.fromJson(JSONObject(settingsBefore)),
@@ -276,23 +283,34 @@ private fun CustomiseContent(
     var clock by rememberSaveable(initial.id, stateSaver = clockLayoutSaver) {
         mutableStateOf(initial.clock.copy(tuning = initial.clock.tuning ?: CustomClocks.Tuning.load(context)))
     }
+    var clockEdited by remember(initial.id) { mutableStateOf(false) }
     val tuning = clock.tuning ?: CustomClocks.Tuning()
     var dynamicClock by rememberSaveable(initial.id, stateSaver = dynamicClockSaver) {
         mutableStateOf(initial.dynamicClock ?: if (isCurrent) DynamicClocks.load(context)
             else DynamicClocks.defaults(initial.clock.copy(tuning = tuning)))
     }
+    var dynamicClockEdited by remember(initial.id) { mutableStateOf(false) }
     var showDynamicClock by rememberSaveable(initial.id) { mutableStateOf(false) }
     var showMaker by remember { mutableStateOf(false) }
     var panelOpen by remember { mutableStateOf(openClock) }
     var tab by remember { mutableStateOf(if (openClock) CustomizerTab.CLOCK else CustomizerTab.WALLPAPER) }
     var appWidgets by remember { mutableStateOf(false) }
     var fullScreen by remember { mutableStateOf(false) }
-    var previewSmall by rememberSaveable(initial.id) { mutableStateOf(false) }
+    var previewSmall by rememberSaveable(initial.id) { mutableStateOf(initial.clock.small) }
     var previewAod by rememberSaveable(initial.id) { mutableStateOf(false) }
     var previewNotifications by rememberSaveable(initial.id) { mutableStateOf(false) }
     var autoSmallForNotifications by rememberSaveable(initial.id) { mutableStateOf(false) }
+    LaunchedEffect(initial.clock, initial.dynamicClock) {
+        if (!clockEdited) {
+            clock = initial.clock.copy(tuning = initial.clock.tuning ?: CustomClocks.Tuning.load(context))
+            if (!previewNotifications) previewSmall = initial.clock.small
+        }
+        if (!dynamicClockEdited && initial.dynamicClock != null) {
+            dynamicClock = initial.dynamicClock
+        }
+    }
     fun openPanel(target: CustomizerTab) { tab = target; panelOpen = true }
-    val dismissPanel = { if (openClock) onCancel() else panelOpen = false }
+    val dismissPanel = { panelOpen = false }
     androidx.activity.compose.BackHandler(enabled = fullScreen) { fullScreen = false }
     androidx.activity.compose.BackHandler(enabled = panelOpen && !fullScreen) { dismissPanel() }
     ImmersiveEffect(fullScreen)
@@ -302,9 +320,11 @@ private fun CustomiseContent(
         DynamicClockScreen(dynamicClock, wallpaper, initial.id, allowPhotoPicking,
             onCancel = { showDynamicClock = false }, onSave = {
                 if (it.selectsLargeMakerClock(dynamicClock)) {
+                    clockEdited = true
                     clock = it.largeAsMainClock(clock)
                     ClockMakerStore(context).clearDraft(initial.id)
                 }
+                dynamicClockEdited = true
                 dynamicClock = it
                 showDynamicClock = false
                 panelOpen = false
@@ -314,6 +334,7 @@ private fun CustomiseContent(
     if (showMaker) {
         ClockMakerScreen(clock.copy(face = ClockDesign.STYLE, tuning = tuning), wallpaper,
             initial.id, allowPhotoPicking, onCancel = { showMaker = false }, onSave = {
+                clockEdited = true
                 clock = it.copy(tuning = it.tuning ?: tuning)
                 panelOpen = false
                 showMaker = false
@@ -321,7 +342,7 @@ private fun CustomiseContent(
         return
     }
     val appear = remember { Animatable(0f) }
-    val appearSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val appearSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     LaunchedEffect(Unit) { appear.animateTo(1f, appearSpec) }
 
     val showAod = previewAod && !(panelOpen && (tab == CustomizerTab.WALLPAPER || tab == CustomizerTab.DEPTH))
@@ -473,75 +494,6 @@ private fun CustomiseContent(
             }
         }
 
-        val fabSpatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
-        val fabEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-        if (!fullScreen) Column(
-            Modifier.fillMaxWidth().align(Alignment.TopCenter).statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 4.dp).alpha(appear.value),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                TopBarPill(stringResource(android.R.string.cancel), primary = false, onCancel)
-                Spacer(Modifier.weight(1f))
-                TopBarIconButton(Icons.Rounded.Fullscreen,
-                    stringResource(R.string.clock_maker_editor_fullscreen),
-                    onClick = { panelOpen = false; fullScreen = true })
-                TopBarPill(stringResource(if (isNew) R.string.gallery_add else R.string.gallery_done),
-                    primary = true) {
-                    val sameWallpaper = wallpaper.copy(depth = initial.wallpaper.depth) == initial.wallpaper
-                    if (isCurrent && sameWallpaper) {
-                        onDone(initial.copy(wallpaper = wallpaper, clock = clock.copy(tuning = tuning),
-                            dynamicClock = dynamicClock, depthSubject = effectiveDraftSubject),
-                            tuning, depthSubjectCleared)
-                    } else {
-                        askHome = true
-                    }
-                }
-            }
-            PreviewModeToolbar(
-                aod = previewAod,
-                onToggleAod = { previewAod = !previewAod },
-                notifications = previewNotifications,
-                onToggleNotifications = {
-                    val next = !previewNotifications
-                    previewNotifications = next
-                    if (next) {
-                        if (!previewSmall && canPreviewSmall(dynamicClock, clock)) {
-                            previewSmall = true
-                            autoSmallForNotifications = true
-                        }
-                    } else if (autoSmallForNotifications) {
-                        previewSmall = false
-                        autoSmallForNotifications = false
-                    }
-                },
-                showClockSize = !previewAod && canPreviewSmall(dynamicClock, clock),
-                smallClock = previewSmall,
-                onSelectSmallClock = {
-                    previewSmall = it
-                    autoSmallForNotifications = false
-                },
-            )
-        }
-        AnimatedVisibility(
-            visible = fullScreen,
-            modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp),
-            enter = scaleIn(fabSpatial, initialScale = 0.7f) + fadeIn(fabEffects),
-            exit = scaleOut(fabSpatial, targetScale = 0.7f) + fadeOut(fabEffects),
-        ) {
-            FloatingActionButton(
-                onClick = { fullScreen = false },
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                shape = MaterialTheme.shapes.large,
-            ) { Icon(Icons.Rounded.FullscreenExit, stringResource(R.string.clock_maker_editor_split)) }
-        }
-
         val tabs = listOf(
             CustomizerTabSpec(CustomizerTab.CLOCK, Icons.Rounded.Schedule, stringResource(R.string.gallery_clock)),
             CustomizerTabSpec(CustomizerTab.FONT, Icons.Rounded.FontDownload, stringResource(R.string.gallery_tab_font)),
@@ -589,7 +541,9 @@ private fun CustomiseContent(
                         if (dynamicClock.enabled) Text(stringResource(R.string.dynamic_clock_base_title),
                             style = MaterialTheme.typography.titleMedium)
                         ClockSheet(clock, tuning, wallpaper, allowPhotoPicking,
-                            { clock = it.copy(tuning = tuning) }, { clock = clock.copy(tuning = it) }, onMaker = { showMaker = true }, inPanel = true,
+                            { clockEdited = true; clock = it.copy(tuning = tuning) },
+                            { clockEdited = true; clock = clock.copy(tuning = it) },
+                            onMaker = { showMaker = true }, inPanel = true,
                             dynamicClock = dynamicClock)
                     }
                     CustomizerTab.FONT -> FontStyleSheet(
@@ -597,8 +551,8 @@ private fun CustomiseContent(
                         tuning = tuning,
                         wallpaper = wallpaper,
                         allowPhotoPicking = allowPhotoPicking,
-                        onChange = { clock = it.copy(tuning = tuning) },
-                        onTuning = { clock = clock.copy(tuning = it) },
+                        onChange = { clockEdited = true; clock = it.copy(tuning = tuning) },
+                        onTuning = { clockEdited = true; clock = clock.copy(tuning = it) },
                     )
                     CustomizerTab.SHORTCUTS -> CompositionLocalProvider(LocalCardInset provides 20.dp) {
                         ShortcutsSheet(shortcuts)
@@ -677,6 +631,75 @@ private fun CustomiseContent(
                     }
                 }
             }
+        }
+
+        val fabSpatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+        val fabEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+        if (!fullScreen) Column(
+            Modifier.fillMaxWidth().align(Alignment.TopCenter).statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 4.dp).alpha(appear.value),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TopBarPill(stringResource(android.R.string.cancel), primary = false, onCancel)
+                Spacer(Modifier.weight(1f))
+                TopBarIconButton(Icons.Rounded.Fullscreen,
+                    stringResource(R.string.clock_maker_editor_fullscreen),
+                    onClick = { panelOpen = false; fullScreen = true })
+                TopBarPill(stringResource(if (isNew) R.string.gallery_add else R.string.gallery_done),
+                    primary = true) {
+                    val sameWallpaper = wallpaper.copy(depth = initial.wallpaper.depth) == initial.wallpaper
+                    if (isCurrent && sameWallpaper) {
+                        onDone(initial.copy(wallpaper = wallpaper, clock = clock.copy(tuning = tuning),
+                            dynamicClock = dynamicClock, depthSubject = effectiveDraftSubject),
+                            tuning, depthSubjectCleared)
+                    } else {
+                        askHome = true
+                    }
+                }
+            }
+            PreviewModeToolbar(
+                aod = previewAod,
+                onToggleAod = { previewAod = !previewAod },
+                notifications = previewNotifications,
+                onToggleNotifications = {
+                    val next = !previewNotifications
+                    previewNotifications = next
+                    if (next) {
+                        if (!previewSmall && canPreviewSmall(dynamicClock, clock)) {
+                            previewSmall = true
+                            autoSmallForNotifications = true
+                        }
+                    } else if (autoSmallForNotifications) {
+                        previewSmall = false
+                        autoSmallForNotifications = false
+                    }
+                },
+                showClockSize = !previewAod && canPreviewSmall(dynamicClock, clock),
+                smallClock = previewSmall,
+                onSelectSmallClock = {
+                    previewSmall = it
+                    autoSmallForNotifications = false
+                },
+            )
+        }
+        AnimatedVisibility(
+            visible = fullScreen,
+            modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp),
+            enter = scaleIn(fabSpatial, initialScale = 0.7f) + fadeIn(fabEffects),
+            exit = scaleOut(fabSpatial, targetScale = 0.7f) + fadeOut(fabEffects),
+        ) {
+            FloatingActionButton(
+                onClick = { fullScreen = false },
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                shape = MaterialTheme.shapes.large,
+            ) { Icon(Icons.Rounded.FullscreenExit, stringResource(R.string.clock_maker_editor_split)) }
         }
     }
 

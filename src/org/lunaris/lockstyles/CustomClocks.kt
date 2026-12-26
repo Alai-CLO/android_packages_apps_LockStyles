@@ -338,8 +338,11 @@ object CustomClocks {
         }
     }
 
+    /** Pre-warms SystemUI package context and layout IDs off the main thread. */
+    fun warm(context: Context) { load(context) }
+
     /** Names in SystemUI's style-ID order, including the default clock at zero. */
-    fun names(context: Context): List<String> = load(context)?.names ?: emptyList()
+    fun names(context: Context): List<String> = ClockCatalogue.entries.map { it.second }
 
     fun isColourable(style: Int) = style !in NO_COLOR
     fun supportsHorizontalMargin(style: Int) = style !in NO_HORIZONTAL_MARGIN

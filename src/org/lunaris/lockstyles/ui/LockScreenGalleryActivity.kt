@@ -97,6 +97,7 @@ class LockScreenGalleryActivity : ComponentActivity() {
     private var launchRequest by mutableStateOf(LaunchRequest(false, false, false, 0))
     private var deviceLocked by mutableStateOf(false)
     private var initializing by mutableStateOf(true)
+    private var syncRevision by mutableStateOf(0)
 
     private data class LaunchRequest(
         val fromLockScreen: Boolean,
@@ -132,7 +133,8 @@ class LockScreenGalleryActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
-        overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, android.R.anim.fade_in,
+            android.R.anim.fade_out)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         drawBehindSystemBars()
@@ -149,13 +151,17 @@ class LockScreenGalleryActivity : ComponentActivity() {
             try {
                 withContext(Dispatchers.IO) {
                     applyMutex.withLock {
+                        CustomClocks.warm(this@LockScreenGalleryActivity)
                         CustomClocks.refreshPreviewGeometry(this@LockScreenGalleryActivity)
                         adoptCurrentWallpaper(store)
                         store.syncCurrentSettings()
                     }
                 }
             } finally {
-                if (launchGeneration == generation) initializing = false
+                if (launchGeneration == generation) {
+                    syncRevision++
+                    initializing = false
+                }
             }
         }
         setContent {
@@ -175,11 +181,20 @@ class LockScreenGalleryActivity : ComponentActivity() {
                         val current = store.lockScreens.firstOrNull { it.id == store.currentId }
                         mutableStateOf<Screen>(
                             when {
-                                (request.startInClock || request.fromLockScreen) && current != null ->
+                                request.startInClock && current != null ->
                                     Screen.Customise(current, isNew = false, openClock = true)
                                 request.startInGallery -> Screen.Gallery
                                 else -> Screen.Wheel(spin = true)
                             })
+                    }
+                    LaunchedEffect(syncRevision) {
+                        val shown = screen as? Screen.Customise ?: return@LaunchedEffect
+                        if (!shown.isNew && shown.lockScreen.id == store.currentId) {
+                            val synced = store.lockScreens.firstOrNull { it.id == store.currentId }
+                            if (synced != null && synced != shown.lockScreen) {
+                                screen = shown.copy(lockScreen = synced)
+                            }
+                        }
                     }
                 var version by remember { mutableStateOf(0) }
                 val morph = remember { CardMorph() }
@@ -364,10 +379,7 @@ class LockScreenGalleryActivity : ComponentActivity() {
                         }
                         Screen.Gallery -> closeGallery()
                         Screen.Shared -> screen = Screen.Switcher(false)
-                        is Screen.Customise -> {
-                            if (request.fromLockScreen && !shown.isNew) finish()
-                            else screen = shown.origin()
-                        }
+                        is Screen.Customise -> screen = shown.origin()
                     }
                 }
 
@@ -488,12 +500,8 @@ class LockScreenGalleryActivity : ComponentActivity() {
                             allowPhotoPicking = allowPhotoPicking,
                             shortcuts = shortcuts,
                             onCancel = {
-                                if (request.fromLockScreen && !current.isNew) {
-                                    finish()
-                                } else {
-                                    screen = if (current.isNew) Screen.Gallery
-                                    else current.origin()
-                                }
+                                screen = if (current.isNew) Screen.Gallery
+                                else current.origin()
                             },
                             onChangeWallpaper = { onPick ->
                                 if (!importing && !applying && screen == current) {
@@ -546,11 +554,14 @@ class LockScreenGalleryActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshDeviceLocked()
-        if (!initializing && !applying) lifecycleScope.launch(Dispatchers.IO) {
-            applyMutex.withLock {
-                CustomClocks.refreshPreviewGeometry(this@LockScreenGalleryActivity)
-                GalleryStore.get(this@LockScreenGalleryActivity).syncCurrentSettings()
+        if (!initializing && !applying) lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                applyMutex.withLock {
+                    CustomClocks.refreshPreviewGeometry(this@LockScreenGalleryActivity)
+                    GalleryStore.get(this@LockScreenGalleryActivity).syncCurrentSettings()
+                }
             }
+            syncRevision++
         }
     }
 
@@ -571,6 +582,7 @@ class LockScreenGalleryActivity : ComponentActivity() {
             try {
                 withContext(Dispatchers.IO) {
                     applyMutex.withLock {
+                        CustomClocks.warm(this@LockScreenGalleryActivity)
                         CustomClocks.refreshPreviewGeometry(this@LockScreenGalleryActivity)
                         if (store.lockScreens.isEmpty()) {
                             adoptCurrentWallpaper(store)
@@ -579,7 +591,10 @@ class LockScreenGalleryActivity : ComponentActivity() {
                     }
                 }
             } finally {
-                if (launchGeneration == generation) initializing = false
+                if (launchGeneration == generation) {
+                    syncRevision++
+                    initializing = false
+                }
             }
         }
     }
@@ -592,9 +607,6 @@ class LockScreenGalleryActivity : ComponentActivity() {
     )
 
     private fun drawBehindSystemBars() {
-        window.setBackgroundDrawable(
-            android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
-        )
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         window.attributes = window.attributes.apply {
             layoutInDisplayCutoutMode =

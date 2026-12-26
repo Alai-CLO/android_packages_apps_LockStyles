@@ -96,7 +96,6 @@
             android:configChanges="assetsPaths"
             android:exported="true"
             android:launchMode="singleTask"
-            android:excludeFromRecents="true"
             android:taskAffinity="org.lunaris.lockstyles.lockscreens">
             <intent-filter>
                 <action android:name="com.android.wallpaper.action.LOCK_SCREENS" />
@@ -105,6 +104,10 @@
             <intent-filter>
                 <action android:name="org.lunaris.lockstyles.action.LOCK_SCREEN_CLOCK" />
                 <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
 
